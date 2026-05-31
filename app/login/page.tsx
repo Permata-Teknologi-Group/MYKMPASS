@@ -114,7 +114,7 @@ export default function LoginPage() {
   };
 
   const isDev = process.env.NODE_ENV === 'development';
-  const githubLoginUrl = process.env.NEXT_PUBLIC_GITHUB_AUTH_URL ?? '/api/auth/github';
+  const githubLoginURL = process.env.NEXT_PUBLIC_GITHUB_AUTH_URL ?? 'http://localhost:8000/api/auth/github';
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -129,13 +129,10 @@ export default function LoginPage() {
 
     try {
       const data = await login({ username, password });
-
-      // ── API return { token, user } ──
       setAuth(data.user, data.token, data.token);
       setCookie('token', data.token);
       setCookie('user', username);
-
-      router.push('/dashboard');
+      router.push('/dashboard'); // ← hanya redirect kalau sukses
     } catch (err) {
       if (axios.isAxiosError(err)) {
         const detail = err.response?.data?.detail;
@@ -159,9 +156,13 @@ export default function LoginPage() {
         setError('Terjadi kesalahan. Silakan coba lagi.');
       }
     } finally {
-      router.push('/dashboard');
-      setLoading(false);
+      setLoading(false); // ← hanya reset loading, tidak redirect
     }
+  };
+
+  const handleGithubLogin = () => {
+    if (!isDev) return; // ← double guard
+    window.location.assign(githubLoginURL);
   };
 
   return (
@@ -284,7 +285,7 @@ export default function LoginPage() {
             <div className="mt-4">
               <button
                 type="button"
-                onClick={() => window.location.assign(githubLoginUrl)}
+                onClick={handleGithubLogin}
                 className={`w-full inline-flex items-center justify-center gap-2 border rounded-lg py-2.5 px-4 transition ${
                   isDark
                     ? 'border-gray-700 bg-gray-800 text-gray-100 hover:bg-gray-700'

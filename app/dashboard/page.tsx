@@ -2,11 +2,19 @@
 
 import { useEffect, useState } from "react";
 import MainContent from "./modules/maincontent";
+import { useRouter } from 'next/navigation';
+import { useAuthStore } from '@/store/auth';
+
 
 export default function DashboardPage() {
   const [isDark, setIsDark] = useState(false);
+  const router = useRouter();
+  const user = useAuthStore((s) => s.user);
 
   useEffect(() => {
+    if (user?.is_developer) {
+      router.replace('/dev');  // Redirect ke developer dashboard jika user adalah developer
+    }
     setIsDark(document.documentElement.classList.contains("dark"));
   }, []);
 

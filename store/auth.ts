@@ -1,12 +1,21 @@
 import { create } from "zustand"
 import { persist } from "zustand/middleware"
 
+interface User {
+  id: string;
+  username: string;
+  email: string;
+  phone_number: string;
+  profile_picture: string;
+  is_developer: boolean;  // ← tambah
+}
+
 interface AuthState {
-  user: any | null
-  access_token: string | null
-  refresh_token: string | null
-  setAuth: (user: any, access_token: string, refresh_token: string) => void
-  clearAuth: () => void
+  user: User | null;
+  access_token: string | null;
+  refresh_token: string | null;
+  setAuth: (user: User, access_token: string, refresh_token: string) => void;
+  clearAuth: () => void;
 }
 
 export const useAuthStore = create<AuthState>()(
@@ -20,6 +29,6 @@ export const useAuthStore = create<AuthState>()(
       clearAuth: () =>
         set({ user: null, access_token: null, refresh_token: null }),
     }),
-    { name: "auth" } // disimpan di localStorage
+    { name: 'auth' }
   )
-)
+);

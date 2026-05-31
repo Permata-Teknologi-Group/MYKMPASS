@@ -24,7 +24,7 @@ export default function Home() {
 
           <div>
             <a
-              href="/auth/login"
+              href="/login"
               className="inline-flex rounded-full bg-indigo-500 px-5 py-2.5 text-sm font-semibold text-white shadow-lg shadow-indigo-500/20 transition hover:bg-indigo-400"
             >
               Kunjungi Portal

@@ -9,9 +9,10 @@ import uuid
 class kmauth_user(AbstractUser):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     email = models.EmailField(unique=True)
-    phone_number = models.CharField(max_length=20, unique=True)
+    phone_number = models.CharField(max_length=20, unique=True, blank=True, null=True)
     username = models.CharField(max_length=50, unique=True)
     profile_picture = models.URLField(blank=True, null=True)
+    is_developer = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -190,3 +191,100 @@ class FormResponseAnswer(models.Model):
 
     def __str__(self):
         return f"{self.field.label}: {self.value}"
+    
+# ─────────────────────────────────────────
+# Data Umat
+# ─────────────────────────────────────────
+
+class Lingkungan(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    nama = models.CharField(max_length=100, unique=True)
+    keterangan = models.TextField(blank=True, null=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'lingkungan'
+        ordering = ['nama']
+
+    def __str__(self):
+        return self.nama
+
+
+class KepalaKeluarga(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    nama = models.CharField(max_length=200)
+    lingkungan = models.ForeignKey(Lingkungan, on_delete=models.CASCADE, related_name='kepala_keluarga')
+    alamat = models.TextField(blank=True, null=True)
+    no_telepon = models.CharField(max_length=20, blank=True, null=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'kepala_keluarga'
+        ordering = ['nama']
+
+    def __str__(self):
+        return f"{self.nama} — {self.lingkungan.nama}"
+
+
+class Umat(models.Model):
+    class JenisKelamin(models.TextChoices):
+        PRIA = 'pria', 'Pria'
+        WANITA = 'wanita', 'Wanita'
+
+    class KelompokUmur(models.TextChoices):
+        BALITA       = 'balita',       'Balita (0–5)'
+        ANAK         = 'anak',         'Anak (6–12)'
+        REMAJA       = 'remaja',       'Remaja (13–17)'
+        DEWASA_MUDA  = 'dewasa_muda',  'Dewasa Muda (18–35)'
+        DEWASA       = 'dewasa',       'Dewasa (36–59)'
+        LANSIA       = 'lansia',       'Lansia (60+)'
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    nama_lengkap = models.CharField(max_length=200)
+    jenis_kelamin = models.CharField(max_length=10, choices=JenisKelamin.choices)
+    tanggal_lahir = models.DateField()
+    kelompok_umur = models.CharField(max_length=20, choices=KelompokUmur.choices)
+    lingkungan = models.ForeignKey(Lingkungan, on_delete=models.CASCADE, related_name='umat')
+    kepala_keluarga = models.ForeignKey(KepalaKeluarga, on_delete=models.SET_NULL, null=True, blank=True, related_name='anggota')
+    no_telepon = models.CharField(max_length=20, blank=True, null=True)
+
+    # Sakramen
+    sudah_baptis = models.BooleanField(default=False)
+    tanggal_baptis = models.DateField(blank=True, null=True)
+    sudah_komuni = models.BooleanField(default=False)
+    tanggal_komuni = models.DateField(blank=True, null=True)
+    sudah_penguatan = models.BooleanField(default=False)
+    tanggal_penguatan = models.DateField(blank=True, null=True)
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'umat'
+        ordering = ['nama_lengkap']
+
+    def __str__(self):
+        return self.nama_lengkap
+
+    def save(self, *args, **kwargs):
+        # Auto-hitung kelompok umur dari tanggal_lahir
+        from datetime import date
+        today = date.today()
+        umur = today.year - self.tanggal_lahir.year - (
+            (today.month, today.day) < (self.tanggal_lahir.month, self.tanggal_lahir.day)
+        )
+        if umur <= 5:
+            self.kelompok_umur = self.KelompokUmur.BALITA
+        elif umur <= 12:
+            self.kelompok_umur = self.KelompokUmur.ANAK
+        elif umur <= 17:
+            self.kelompok_umur = self.KelompokUmur.REMAJA
+        elif umur <= 35:
+            self.kelompok_umur = self.KelompokUmur.DEWASA_MUDA
+        elif umur <= 59:
+            self.kelompok_umur = self.KelompokUmur.DEWASA
+        else:
+            self.kelompok_umur = self.KelompokUmur.LANSIA
+        super().save(*args, **kwargs)
