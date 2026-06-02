@@ -59,6 +59,7 @@ export default function DashboardShell({ children }: { children: ReactNode }) {
       { label: t.menu.article, icon: <img src="/article.png" alt="" className="max-w-[18px] max-h-[18px]" />, active: pathname === "/dashboard/articles", link: "/dashboard/articles" },
       { label: t.menu.data, icon: <img src="/data.png" alt="" className="max-w-[18px] max-h-[18px]" />, active: pathname === "/dashboard/data", link: "/dashboard/data" },
       { label: t.menu.form, icon: <img src="/form.png" alt="" className="max-w-[18px] max-h-[18px]" />, active: pathname === "/dashboard/forms", link: "/dashboard/forms" },
+      {label: "Test", icon: <img src="/help.png" alt="" className="max-w-[18px] max-h-[18px]" />, active: pathname === "/dashboard/help", link: "/dashboard/help" },
     ],
     [pathname]
   );

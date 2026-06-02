@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useAuthStore } from "@/store/auth";
+import { mediaUrl } from "@/lib/axios";
 
 const getCookie = (name: string): string | null => {
   if (typeof document === 'undefined') return null;
@@ -43,8 +44,10 @@ export default function Header({ isDark, title }: HeaderProps) {
           isDark ? 'border-slate-700 bg-slate-800' : 'border-slate-200 bg-slate-50'
         }`}>
           {/* Avatar — initial dari username */}
-          <div className="flex h-10 w-10 items-center justify-center rounded-full bg-blue-600 text-white font-semibold">
-            {initial}
+          <div className="flex items-center h-12 w-12 justify-center rounded-full bg-blue-600 text-white font-semibold">
+            {user.profile_picture && (
+              <img src={mediaUrl(user?.profile_picture) ?? ''} alt="Avatar" className="max-h-11 max-w-11 rounded-full border-[0px]" />
+            )}
           </div>
           <div>
             <p className={`text-sm font-semibold ${isDark ? 'text-slate-100' : 'text-slate-900'}`}>

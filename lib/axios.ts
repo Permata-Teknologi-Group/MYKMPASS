@@ -6,6 +6,14 @@ const api = axios.create({
   headers: { "Content-Type": "application/json" },
 })
 
+// Helper untuk build URL gambar
+export function mediaUrl(path: string | null | undefined): string | null {
+  if (!path) return null;
+  if (path.startsWith('http')) return path; // URL eksternal (GitHub avatar, dll)
+  const base = process.env.NEXT_PUBLIC_BACKEND_URL ?? 'http://localhost:8000';
+  return `${base}${path}`;
+}
+
 // ── Request interceptor: selalu attach access token ──
 api.interceptors.request.use((config) => {
   const token = useAuthStore.getState().access_token

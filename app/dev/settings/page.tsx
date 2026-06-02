@@ -1,9 +1,10 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import api from '@/lib/axios';
 import axios from 'axios';
 import { useAuthStore } from '@/store/auth';
+import { mediaUrl } from '@/lib/axios';
 
 interface UserProfile {
   id: string;
@@ -22,6 +23,9 @@ export default function DashboardSettingsPage({ isDark = false }: { isDark?: boo
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+  const [uploadingPicture, setUploadingPicture] = useState(false);
+  const [picturePreview, setPicturePreview] = useState<string | null>(null);
+  const pictureInputRef = useRef<HTMLInputElement>(null);
 
   // ── Profile form ──
   const [profileForm, setProfileForm] = useState({
@@ -142,6 +146,55 @@ export default function DashboardSettingsPage({ isDark = false }: { isDark?: boo
     );
   }
 
+  const handlePictureSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    // Validasi di frontend juga
+    const allowed = ['image/jpeg', 'image/png', 'image/webp'];
+    if (!allowed.includes(file.type)) {
+      showFeedback('Format tidak didukung. Gunakan JPG, PNG, atau WebP.', true);
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      showFeedback('Ukuran file maksimal 5MB.', true);
+      return;
+    }
+  
+    // Preview lokal sebelum upload
+    const reader = new FileReader();
+    reader.onload = (e) => setPicturePreview(e.target?.result as string);
+    reader.readAsDataURL(file);
+  };
+
+  const handleUploadPicture = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    handlePictureSelect(e);
+
+    setUploadingPicture(true);
+    try {
+      const formData = new FormData();
+      formData.append('file', file);
+      const res = await api.post('/me/upload-picture', formData, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      });
+      setProfile(res.data);
+      setPicturePreview(null);
+      if (user) setAuth({ ...user, ...res.data }, access_token!, refresh_token!);
+      showFeedback('Foto profil diperbarui.');
+    } catch (err) {
+      if (axios.isAxiosError(err)) {
+        showFeedback(err.response?.data?.detail ?? 'Upload gagal.', true);
+      }
+      setPicturePreview(null);
+    } finally {
+      setUploadingPicture(false);
+      if (pictureInputRef.current) pictureInputRef.current.value = '';
+    }
+  };
+
   return (
     <section className="space-y-6">
 
@@ -174,27 +227,70 @@ export default function DashboardSettingsPage({ isDark = false }: { isDark?: boo
         <p className={`text-sm mb-6 ${subtext}`}>Update your account information and contact details.</p>
 
         {/* Avatar preview */}
-        <div className="flex items-center gap-4 mb-6">
-          <div className="relative">
-            {profileForm.profile_picture ? (
+        <div className="flex items-center gap-5 mb-6">
+          <div className="relative group">
+            {/* Avatar */}
+            {(picturePreview || profileForm.profile_picture) ? (
               <img
-                src={profileForm.profile_picture}
+                src={picturePreview ?? (
+                  profileForm.profile_picture.startsWith('/')
+                    ? `${process.env.NEXT_PUBLIC_BACKEND_URL}${profileForm.profile_picture}`
+                    : profileForm.profile_picture
+                )}
                 alt="Avatar"
-                className="h-20 w-20 rounded-full object-cover border-2 border-blue-500"
+                className="h-24 w-24 rounded-full object-cover border-2 border-blue-500"
                 onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }}
               />
             ) : (
-              <div className="h-20 w-20 rounded-full bg-blue-600 flex items-center justify-center text-white text-2xl font-bold">
+              <div className="h-24 w-24 rounded-full bg-blue-600 flex items-center justify-center text-white text-3xl font-bold">
                 {profile?.username?.charAt(0).toUpperCase() ?? '?'}
               </div>
             )}
+
+            {/* Overlay upload button */}
+            <button
+              type="button"
+              onClick={() => pictureInputRef.current?.click()}
+              disabled={uploadingPicture}
+              className="absolute inset-0 rounded-full bg-black/50 flex items-center justify-center opacity-0 group-hover:opacity-100 transition disabled:cursor-not-allowed"
+            >
+              {uploadingPicture ? (
+                <span className="h-5 w-5 rounded-full border-2 border-white border-t-transparent animate-spin" />
+              ) : (
+                <span className="text-white text-xs font-semibold">📷 Ubah</span>
+              )}
+            </button>
+
+            <input
+              ref={pictureInputRef}
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              className="hidden"
+              onChange={handleUploadPicture}
+            />
           </div>
+
           <div>
-            <p className={`font-semibold ${text}`}>{profile?.username}</p>
-            <p className={`text-sm ${subtext}`}>Member since {profile ? new Date(profile.created_at).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' }) : '—'}</p>
+            <p className={`font-semibold text-lg ${text}`}>{profile?.username}</p>
+            <p className={`text-sm ${subtext}`}>
+              Member since {profile
+                ? new Date(profile.created_at).toLocaleDateString('id-ID', {
+                    day: 'numeric', month: 'long', year: 'numeric'
+                  })
+                : '—'}
+            </p>
+            <button
+              type="button"
+              onClick={() => pictureInputRef.current?.click()}
+              disabled={uploadingPicture}
+              className={`mt-2 text-xs font-medium transition ${isDark ? 'text-blue-400 hover:text-blue-300' : 'text-blue-600 hover:text-blue-700'}`}
+            >
+              {uploadingPicture ? 'Mengupload...' : 'Ganti foto profil'}
+            </button>
+            <p className={`text-xs mt-0.5 ${subtext}`}>JPG, PNG, WebP · Maks 5MB</p>
           </div>
         </div>
-
+        
         <div className="space-y-4">
           <div>
             <label className={labelCls}>Profile Picture URL</label>
@@ -370,7 +466,11 @@ export default function DashboardSettingsPage({ isDark = false }: { isDark?: boo
               <div className="relative flex items-center gap-4 mb-6">
                 {profile.profile_picture ? (
                   <img
-                    src={profile.profile_picture}
+                    src={picturePreview ?? (
+                      profileForm.profile_picture.startsWith('/')
+                        ? `${process.env.NEXT_PUBLIC_BACKEND_URL}${profileForm.profile_picture}`
+                        : profileForm.profile_picture
+                    )}
                     alt="Avatar"
                     className="h-20 w-20 rounded-full object-cover border-4 border-white/30"
                   />

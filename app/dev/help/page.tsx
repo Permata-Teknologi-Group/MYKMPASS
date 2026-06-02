@@ -1,10 +1,6 @@
 export default function DashboardHelpPage({ isDark = false }: { isDark?: boolean }) {
   return (
     <section className="space-y-6">
-      <div className={`rounded-[2rem] border p-6 shadow-xl ${isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'}`}>
-        <p className={`text-sm uppercase tracking-[0.25em] ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>Support center</p>
-        <h2 className={`mt-3 text-xl font-semibold ${isDark ? 'text-slate-100' : 'text-slate-950'}`}>Help & FAQs</h2>
-      </div>
       <div className="grid gap-4">
         {[
           { question: "How do I reset my password?", answer: "Go to settings and choose Change Password, then follow the steps." },

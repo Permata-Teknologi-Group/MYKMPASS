@@ -106,6 +106,28 @@ export default function LoginPage() {
     }
   }, [displayedText, currentQuoteIndex]);
 
+  // ── Tambah useEffect untuk baca error dari URL ──
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const urlError = params.get('error');
+    const email = params.get('email');
+
+    if (urlError) {
+      const messages: Record<string, string> = {
+        no_code:               'GitHub tidak mengirim kode otorisasi.',
+        token_failed:          'Gagal mendapatkan token dari GitHub.',
+        no_email:              'Email GitHub tidak tersedia atau belum diverifikasi.',
+        github_not_registered: email
+          ? `Akun dengan email "${email}" belum terdaftar. Silakan register terlebih dahulu.`
+          : 'Akun GitHub kamu belum terdaftar. Silakan register terlebih dahulu.',
+      };
+      setError(messages[urlError] ?? 'Login GitHub gagal.');
+
+      // Bersihkan URL setelah baca error
+      window.history.replaceState({}, '', '/auth/login');
+    }
+  }, []);
+
   const toggleTheme = () => {
     const newIsDark = !isDark;
     setIsDark(newIsDark);

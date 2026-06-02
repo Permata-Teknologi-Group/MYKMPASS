@@ -1161,6 +1161,7 @@ def github_callback(request):
     if not code:
         return HttpResponseRedirect(f"{frontend_url}/auth/login?error=no_code")
 
+    # ── Tukar code → access token ──
     token_res = http_requests.post(
         "https://github.com/login/oauth/access_token",
         json={
@@ -1177,6 +1178,7 @@ def github_callback(request):
     if not github_token:
         return HttpResponseRedirect(f"{frontend_url}/auth/login?error=token_failed")
 
+    # ── Ambil data user dari GitHub ──
     user_res = http_requests.get(
         "https://api.github.com/user",
         headers={"Authorization": f"Bearer {github_token}"},
@@ -1184,6 +1186,7 @@ def github_callback(request):
     )
     github_user = user_res.json()
 
+    # ── Ambil email ──
     email = github_user.get("email")
     if not email:
         email_res = http_requests.get(
@@ -1198,34 +1201,28 @@ def github_callback(request):
     if not email:
         return HttpResponseRedirect(f"{frontend_url}/auth/login?error=no_email")
 
-    github_username = github_user.get("login", "")
-    avatar_url = github_user.get("avatar_url", "")
-
+    # ── Cek apakah user sudah terdaftar ──
     user = User.objects.filter(email=email).first()
-    if not user:
-        username = github_username
-        if User.objects.filter(username=username).exists():
-            username = f"{github_username}_{secrets.token_urlsafe(4)}"
-        user = User.objects.create_user(
-            username=username,
-            email=email,
-            password=make_password(secrets.token_urlsafe(32)),
-            phone_number=None,
-            profile_picture=avatar_url,
-            is_developer=True,  # ← user dari GitHub = developer
-        )
-    else:
-        # Update flag developer dan avatar
-        updated_fields = []
-        if not user.is_developer:
-            user.is_developer = True
-            updated_fields.append("is_developer")
-        if avatar_url and not user.profile_picture:
-            user.profile_picture = avatar_url
-            updated_fields.append("profile_picture")
-        if updated_fields:
-            user.save(update_fields=updated_fields)
 
+    # ← PERUBAHAN UTAMA: tolak kalau belum register
+    if not user:
+        params = urllib.parse.urlencode({"email": email})
+        return HttpResponseRedirect(
+            f"{frontend_url}/auth/login?error=github_not_registered&{params}"
+        )
+
+    # ── Update is_developer & avatar ──
+    updated_fields = []
+    if not user.is_developer:
+        user.is_developer = True
+        updated_fields.append("is_developer")
+    if github_user.get("avatar_url") and not user.profile_picture:
+        user.profile_picture = github_user.get("avatar_url")
+        updated_fields.append("profile_picture")
+    if updated_fields:
+        user.save(update_fields=updated_fields)
+
+    # ── Generate token ──
     token = secrets.token_urlsafe(48)
     ACTIVE_TOKENS[token] = str(user.id)
 
@@ -1234,3 +1231,575 @@ def github_callback(request):
         "username": user.username,
     })
     return HttpResponseRedirect(f"{frontend_url}/auth/github/callback?{params}")
+
+import sys
+import django
+import platform
+from django.db import connection
+
+# ─────────────────────────────────────────
+# Dev Auth Guard
+# ─────────────────────────────────────────
+
+class DevBearer(HttpBearer):
+    """Hanya developer yang boleh akses endpoint /dev/*"""
+    def authenticate(self, request, token):
+        user_id = ACTIVE_TOKENS.get(token)
+        if not user_id:
+            return None
+        try:
+            user = User.objects.get(id=user_id)
+            return user if user.is_developer else None
+        except User.DoesNotExist:
+            return None
+
+dev_auth = DevBearer()
+
+# ─────────────────────────────────────────
+# Schemas — Dev
+# ─────────────────────────────────────────
+
+class TokenInfoSchema(Schema):
+    token_preview: str
+    user_id: str
+    username: str
+    email: str
+    is_developer: bool
+
+class UserAdminSchema(Schema):
+    id: str
+    username: str
+    email: str
+    phone_number: Optional[str] = None
+    profile_picture: Optional[str] = None
+    is_developer: bool
+    is_staff: bool
+    is_superuser: bool
+    is_active: bool
+    created_at: str
+    last_login: Optional[str] = None
+
+class UpdateUserRoleSchema(Schema):
+    is_developer: Optional[bool] = None
+    is_staff: Optional[bool] = None
+    is_active: Optional[bool] = None
+
+class ApiLogSchema(Schema):
+    id: int
+    method: str
+    path: str
+    status_code: int
+    duration_ms: float
+    user_id: Optional[str] = None
+    ip_address: str
+    created_at: str
+
+class SystemInfoSchema(Schema):
+    python_version: str
+    django_version: str
+    platform: str
+    database: str
+    total_users: int
+    total_active_tokens: int
+    installed_packages: list[dict]
+
+# ─────────────────────────────────────────
+# Model — API Log (tambah di models.py juga)
+# ─────────────────────────────────────────
+# Tambahkan model ini di kmauth/models.py:
+#
+# class ApiLog(models.Model):
+#     method = models.CharField(max_length=10)
+#     path = models.CharField(max_length=500)
+#     status_code = models.IntegerField()
+#     duration_ms = models.FloatField()
+#     user = models.ForeignKey('kmauth_user', on_delete=models.SET_NULL, null=True, blank=True)
+#     ip_address = models.CharField(max_length=50, blank=True)
+#     request_body = models.TextField(blank=True, null=True)
+#     response_summary = models.TextField(blank=True, null=True)
+#     created_at = models.DateTimeField(auto_now_add=True)
+#
+#     class Meta:
+#         db_table = 'api_log'
+#         ordering = ['-created_at']
+
+# ─────────────────────────────────────────
+# Middleware — API Logger (tambah di core/middleware.py)
+# ─────────────────────────────────────────
+# import time
+# from kmauth.models import ApiLog
+#
+# class ApiLoggerMiddleware:
+#     def __init__(self, get_response):
+#         self.get_response = get_response
+#
+#     def __call__(self, request):
+#         start = time.time()
+#         response = self.get_response(request)
+#         duration = (time.time() - start) * 1000
+#
+#         if request.path.startswith('/api/'):
+#             try:
+#                 user = None
+#                 auth = request.headers.get('Authorization', '')
+#                 if auth.startswith('Bearer '):
+#                     from kmauth.api import ACTIVE_TOKENS
+#                     from kmauth.models import kmauth_user
+#                     token = auth.split(' ')[1]
+#                     user_id = ACTIVE_TOKENS.get(token)
+#                     if user_id:
+#                         user = kmauth_user.objects.filter(id=user_id).first()
+#
+#                 ip = request.META.get('HTTP_X_FORWARDED_FOR', '').split(',')[0].strip() \
+#                      or request.META.get('REMOTE_ADDR', '')
+#
+#                 ApiLog.objects.create(
+#                     method=request.method,
+#                     path=request.path,
+#                     status_code=response.status_code,
+#                     duration_ms=round(duration, 2),
+#                     user=user,
+#                     ip_address=ip,
+#                 )
+#             except Exception:
+#                 pass
+#
+#         return response
+
+# ─────────────────────────────────────────
+# Endpoints — Dev: System Info
+# ─────────────────────────────────────────
+
+@KMAPI.get("/dev/system", auth=dev_auth, response={200: SystemInfoSchema})
+def dev_system_info(request):
+    import pkg_resources
+    packages = [
+        {"name": p.project_name, "version": p.version}
+        for p in sorted(pkg_resources.working_set, key=lambda x: x.project_name.lower())
+    ]
+    return {
+        "python_version": sys.version,
+        "django_version": django.get_version(),
+        "platform": platform.platform(),
+        "database": connection.vendor,
+        "total_users": User.objects.count(),
+        "total_active_tokens": len(ACTIVE_TOKENS),
+        "installed_packages": packages,
+    }
+
+
+@KMAPI.get("/dev/db-health", auth=dev_auth, response={200: dict})
+def dev_db_health(request):
+    tables = {}
+
+    try:
+        # ── Coba query PostgreSQL-specific dulu ──
+        with connection.cursor() as cursor:
+            cursor.execute("""
+                SELECT
+                    tablename,
+                    pg_size_pretty(pg_total_relation_size(schemaname||'.'||tablename)) as size,
+                    n_live_tup as row_count
+                FROM pg_stat_user_tables
+                ORDER BY pg_total_relation_size(schemaname||'.'||tablename) DESC
+            """)
+            rows = cursor.fetchall()
+            for row in rows:
+                tables[row[0]] = {
+                    "size": row[1],
+                    "row_count": int(row[2]),
+                }
+
+    except Exception:
+        # ── Fallback: hitung manual dari Django ORM ──
+        from django.apps import apps
+        with connection.cursor() as cursor:
+            for model in apps.get_models():
+                table = model._meta.db_table
+                try:
+                    cursor.execute(f'SELECT COUNT(*) FROM "{table}"')
+                    count = cursor.fetchone()[0]
+                    tables[table] = {
+                        "size": "N/A",
+                        "row_count": count,
+                    }
+                except Exception:
+                    tables[table] = {
+                        "size": "N/A",
+                        "row_count": -1,
+                    }
+
+    return {
+        "status": "healthy",
+        "vendor": connection.vendor,
+        "tables": tables,
+    }
+
+# ─────────────────────────────────────────
+# Endpoints — Dev: Token Management
+# ─────────────────────────────────────────
+
+@KMAPI.get("/dev/tokens", auth=dev_auth, response={200: list[TokenInfoSchema]})
+def dev_list_tokens(request):
+    result = []
+    for token, user_id in ACTIVE_TOKENS.items():
+        try:
+            user = User.objects.get(id=user_id)
+            result.append({
+                "token_preview": token[:8] + "..." + token[-4:],
+                "user_id": str(user.id),
+                "username": user.username,
+                "email": user.email,
+                "is_developer": user.is_developer,
+            })
+        except User.DoesNotExist:
+            pass
+    return result
+
+
+@KMAPI.delete("/dev/tokens/{user_id}", auth=dev_auth, response={200: str})
+def dev_revoke_user_tokens(request, user_id: str):
+    """Force logout — revoke semua token milik user tertentu."""
+    to_delete = [k for k, v in ACTIVE_TOKENS.items() if v == user_id]
+    for k in to_delete:
+        del ACTIVE_TOKENS[k]
+    return f"{len(to_delete)} token direvoke untuk user {user_id}."
+
+
+@KMAPI.delete("/dev/tokens", auth=dev_auth, response={200: str})
+def dev_revoke_all_tokens(request):
+    """Revoke semua token kecuali milik requester."""
+    my_id = str(request.auth.id)
+    to_delete = [k for k, v in ACTIVE_TOKENS.items() if v != my_id]
+    for k in to_delete:
+        del ACTIVE_TOKENS[k]
+    return f"{len(to_delete)} token direvoke."
+
+# ─────────────────────────────────────────
+# Endpoints — Dev: User Management
+# ─────────────────────────────────────────
+
+@KMAPI.get("/dev/users", auth=dev_auth, response={200: list[UserAdminSchema]})
+def dev_list_users(request, search: Optional[str] = None):
+    qs = User.objects.all().order_by('-date_joined')
+    if search:
+        from django.db.models import Q
+        qs = qs.filter(
+            Q(username__icontains=search) |
+            Q(email__icontains=search)
+        )
+    return [
+        {
+            "id": str(u.id),
+            "username": u.username,
+            "email": u.email,
+            "phone_number": u.phone_number,
+            "profile_picture": u.profile_picture or "",
+            "is_developer": u.is_developer,
+            "is_staff": u.is_staff,
+            "is_superuser": u.is_superuser,
+            "is_active": u.is_active,
+            "created_at": fmt_dt(u.date_joined),
+            "last_login": fmt_dt(u.last_login),
+        }
+        for u in qs
+    ]
+
+
+@KMAPI.patch("/dev/users/{user_id}", auth=dev_auth, response={200: UserAdminSchema})
+def dev_update_user_role(request, user_id: str, data: UpdateUserRoleSchema):
+    try:
+        user = User.objects.get(id=user_id)
+    except User.DoesNotExist:
+        raise HttpError(404, "User tidak ditemukan.")
+
+    # Tidak boleh edit diri sendiri
+    if str(request.auth.id) == user_id:
+        raise HttpError(400, "Tidak bisa mengedit akun sendiri via endpoint ini.")
+
+    if data.is_developer is not None:
+        user.is_developer = data.is_developer
+    if data.is_staff is not None:
+        user.is_staff = data.is_staff
+    if data.is_active is not None:
+        user.is_active = data.is_active
+    user.save()
+
+    return {
+        "id": str(user.id),
+        "username": user.username,
+        "email": user.email,
+        "phone_number": user.phone_number,
+        "profile_picture": user.profile_picture or "",
+        "is_developer": user.is_developer,
+        "is_staff": user.is_staff,
+        "is_superuser": user.is_superuser,
+        "is_active": user.is_active,
+        "created_at": fmt_dt(user.date_joined),
+        "last_login": fmt_dt(user.last_login),
+    }
+
+
+@KMAPI.delete("/dev/users/{user_id}", auth=dev_auth, response={200: str})
+def dev_delete_user(request, user_id: str):
+    if str(request.auth.id) == user_id:
+        raise HttpError(400, "Tidak bisa menghapus akun sendiri.")
+    try:
+        user = User.objects.get(id=user_id)
+        username = user.username
+        # Revoke tokens dulu
+        to_delete = [k for k, v in ACTIVE_TOKENS.items() if v == user_id]
+        for k in to_delete:
+            del ACTIVE_TOKENS[k]
+        user.delete()
+        return f"User '{username}' berhasil dihapus."
+    except User.DoesNotExist:
+        raise HttpError(404, "User tidak ditemukan.")
+
+
+@KMAPI.post("/dev/users/{user_id}/reset-password", auth=dev_auth, response={200: str})
+def dev_reset_password(request, user_id: str):
+    """Reset password user ke random string dan return password barunya."""
+    try:
+        user = User.objects.get(id=user_id)
+    except User.DoesNotExist:
+        raise HttpError(404, "User tidak ditemukan.")
+
+    new_password = secrets.token_urlsafe(12)
+    user.password = make_password(new_password)
+    user.save(update_fields=["password"])
+
+    # Revoke semua token user ini
+    to_delete = [k for k, v in ACTIVE_TOKENS.items() if v == user_id]
+    for k in to_delete:
+        del ACTIVE_TOKENS[k]
+
+    return f"Password baru: {new_password}"
+
+# ─────────────────────────────────────────
+# Endpoints — Dev: API Logs
+# ─────────────────────────────────────────
+
+@KMAPI.get("/dev/logs", auth=dev_auth, response={200: list[ApiLogSchema]})
+def dev_api_logs(request, limit: int = 100, method: Optional[str] = None,
+                 status: Optional[int] = None, path: Optional[str] = None):
+    from kmauth.models import ApiLog
+    qs = ApiLog.objects.all()
+    if method:
+        qs = qs.filter(method=method.upper())
+    if status:
+        qs = qs.filter(status_code=status)
+    if path:
+        qs = qs.filter(path__icontains=path)
+    qs = qs[:limit]
+    return [
+        {
+            "id": log.id,
+            "method": log.method,
+            "path": log.path,
+            "status_code": log.status_code,
+            "duration_ms": log.duration_ms,
+            "user_id": str(log.user_id) if log.user_id else None,
+            "ip_address": log.ip_address,
+            "created_at": fmt_dt(log.created_at),
+        }
+        for log in qs
+    ]
+
+
+@KMAPI.delete("/dev/logs", auth=dev_auth, response={200: str})
+def dev_clear_logs(request):
+    from kmauth.models import ApiLog
+    count = ApiLog.objects.count()
+    ApiLog.objects.all().delete()
+    return f"{count} log dihapus."
+
+
+@KMAPI.get("/dev/logs/stats", auth=dev_auth, response={200: dict})
+def dev_log_stats(request):
+    from kmauth.models import ApiLog
+    from django.db.models import Avg, Count
+
+    total = ApiLog.objects.count()
+    by_method = dict(ApiLog.objects.values_list('method').annotate(count=Count('id')))
+    by_status = dict(ApiLog.objects.values_list('status_code').annotate(count=Count('id')))
+    avg_duration = ApiLog.objects.aggregate(avg=Avg('duration_ms'))['avg'] or 0
+    slowest = list(
+        ApiLog.objects.order_by('-duration_ms')[:5].values('method', 'path', 'duration_ms', 'status_code')
+    )
+    errors = ApiLog.objects.filter(status_code__gte=400).count()
+
+    return {
+        "total_requests": total,
+        "total_errors": errors,
+        "error_rate": round((errors / total * 100) if total > 0 else 0, 2),
+        "avg_duration_ms": round(avg_duration, 2),
+        "by_method": by_method,
+        "by_status": by_status,
+        "slowest_endpoints": slowest,
+    }
+
+# ─────────────────────────────────────────
+# Endpoints — Dev: Data Management
+# ─────────────────────────────────────────
+
+@KMAPI.get("/dev/export/{model_name}", auth=dev_auth, response=None)
+def dev_export_data(request, model_name: str):
+    """Export data model ke CSV."""
+    from django.http import HttpResponse
+    import csv as csv_module
+
+    MODEL_MAP = {
+        'users': (User, ['id', 'username', 'email', 'phone_number', 'is_developer', 'is_active', 'date_joined']),
+        'umat': (__import__('kmauth.models', fromlist=['Umat']).Umat, [
+            'id', 'nama_lengkap', 'jenis_kelamin', 'tanggal_lahir', 'kelompok_umur',
+            'lingkungan__nama', 'sudah_baptis', 'sudah_komuni', 'sudah_penguatan'
+        ]),
+        'lingkungan': (Lingkungan, ['id', 'nama', 'keterangan', 'created_at']),
+    }
+
+    if model_name not in MODEL_MAP:
+        raise HttpError(400, f"Model '{model_name}' tidak tersedia. Pilihan: {', '.join(MODEL_MAP.keys())}")
+
+    model_class, fields = MODEL_MAP[model_name]
+
+    response = HttpResponse(content_type='text/csv; charset=utf-8')
+    response['Content-Disposition'] = f'attachment; filename="{model_name}_export.csv"'
+    response.write('\ufeff')  # BOM untuk Excel
+
+    writer = csv_module.writer(response)
+    writer.writerow(fields)
+
+    for obj in model_class.objects.all().values(*fields):
+        writer.writerow([obj.get(f, '') for f in fields])
+
+    return response
+
+
+@KMAPI.post("/dev/seed", auth=dev_auth, response={200: str})
+def dev_seed_data(request):
+    """Seed data dummy untuk testing."""
+    import random
+    from datetime import date, timedelta
+
+    if User.objects.filter(username='test_user').exists():
+        return "Seed sudah pernah dijalankan sebelumnya."
+
+    # Buat lingkungan dummy
+    lingkungan_names = ['Santo Petrus', 'Santa Maria', 'Santo Paulus', 'Santo Yohanes']
+    lingkungans = [
+        Lingkungan.objects.get_or_create(nama=name)[0]
+        for name in lingkungan_names
+    ]
+
+    # Buat umat dummy
+    created = 0
+    for i in range(20):
+        l = random.choice(lingkungans)
+        jk = random.choice(['pria', 'wanita'])
+        tgl = date.today() - timedelta(days=random.randint(365*5, 365*70))
+        Umat.objects.create(
+            nama_lengkap=f"Test Umat {i+1}",
+            jenis_kelamin=jk,
+            tanggal_lahir=tgl,
+            kelompok_umur='dewasa',
+            lingkungan=l,
+            sudah_baptis=random.choice([True, False]),
+            sudah_komuni=random.choice([True, False]),
+            sudah_penguatan=random.choice([True, False]),
+        )
+        created += 1
+
+    return f"Seed selesai: {len(lingkungans)} lingkungan, {created} umat."
+
+
+@KMAPI.delete("/dev/truncate/{model_name}", auth=dev_auth, response={200: str})
+def dev_truncate(request, model_name: str):
+    """Hapus semua data dari model tertentu."""
+    MODEL_MAP = {
+        'umat': Umat,
+        'lingkungan': Lingkungan,
+        'kk': KepalaKeluarga,
+        'announcements': Announcement,
+        'articles': Article,
+        'forms': Form,
+    }
+
+    if model_name not in MODEL_MAP:
+        raise HttpError(400, f"Model '{model_name}' tidak tersedia.")
+
+    model_class = MODEL_MAP[model_name]
+    count = model_class.objects.count()
+    model_class.objects.all().delete()
+    return f"{count} data '{model_name}' dihapus."
+
+import os
+import uuid
+from ninja import File
+from ninja.files import UploadedFile
+from django.conf import settings
+from PIL import Image as PilImage
+import io
+
+@KMAPI.post("/me/upload-picture", auth=auth, response={200: UserSchema})
+def upload_profile_picture(request, file: UploadedFile = File(...)):
+    """Upload profile picture — resize & simpan ke media/profile_pictures/"""
+
+    # ── Validasi tipe file ──
+    allowed = ['image/jpeg', 'image/png', 'image/webp']
+    if file.content_type not in allowed:
+        raise HttpError(400, "Format file tidak didukung. Gunakan JPG, PNG, atau WebP.")
+
+    # ── Validasi ukuran (maks 5MB) ──
+    content = file.read()
+    if len(content) > 5 * 1024 * 1024:
+        raise HttpError(400, "Ukuran file maksimal 5MB.")
+
+    # ── Resize & compress dengan Pillow ──
+    try:
+        img = PilImage.open(io.BytesIO(content))
+
+        # Convert ke RGB kalau RGBA/P (PNG transparan)
+        if img.mode in ('RGBA', 'P'):
+            img = img.convert('RGB')
+
+        # Crop square dari tengah
+        w, h = img.size
+        min_dim = min(w, h)
+        left = (w - min_dim) // 2
+        top = (h - min_dim) // 2
+        img = img.crop((left, top, left + min_dim, top + min_dim))
+
+        # Resize ke 400x400
+        img = img.resize((400, 400), PilImage.LANCZOS)
+
+    except Exception:
+        raise HttpError(400, "File bukan gambar yang valid.")
+
+    # ── Simpan file ──
+    upload_dir = os.path.join(settings.MEDIA_ROOT, 'profile_pictures')
+    os.makedirs(upload_dir, exist_ok=True)
+
+    filename = f"{uuid.uuid4().hex}.jpg"
+    filepath = os.path.join(upload_dir, filename)
+
+    img.save(filepath, 'JPEG', quality=85, optimize=True)
+
+    # ── Hapus foto lama kalau ada ──
+    user = request.auth
+    if user.profile_picture:
+        old_path = user.profile_picture.replace(
+            f"{settings.MEDIA_URL}", settings.MEDIA_ROOT + '/'
+        )
+        if os.path.exists(old_path):
+            try:
+                os.remove(old_path)
+            except Exception:
+                pass
+
+    # ── Update URL di database ──
+    picture_url = f"{settings.MEDIA_URL}profile_pictures/{filename}"
+    user.profile_picture = picture_url
+    user.save(update_fields=["profile_picture"])
+
+    return serialize_user(user)

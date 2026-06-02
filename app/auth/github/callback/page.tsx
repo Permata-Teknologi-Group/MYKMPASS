@@ -33,6 +33,18 @@ export default function GithubCallbackPage() {
       return;
     }
 
+    if (error) {
+      const messages: Record<string, string> = {
+        no_code:               'GitHub tidak mengirim kode otorisasi.',
+        token_failed:          'Gagal mendapatkan token dari GitHub.',
+        no_email:              'Email GitHub tidak tersedia atau belum diverifikasi.',
+        github_not_registered: 'Akun GitHub kamu belum terdaftar di sistem.',
+      };
+      setErrorMsg(messages[error] ?? 'Login GitHub gagal.');
+      setStatus('error');
+      return;
+    }
+
     const fetchUser = async () => {
       try {
         const res = await api.get('/me', {
@@ -61,18 +73,49 @@ export default function GithubCallbackPage() {
   }, []);
 
   if (status === 'error') {
+    const isNotRegistered = errorMsg.includes('belum terdaftar');
+
     return (
       <div className="min-h-screen flex items-center justify-center bg-gray-50 dark:bg-gray-900 px-4">
         <div className="w-full max-w-sm text-center space-y-4">
-          <div className="text-4xl">⚠️</div>
-          <h1 className="text-xl font-semibold text-gray-900 dark:text-white">Login GitHub Gagal</h1>
+          <div className="text-5xl">{isNotRegistered ? '🚫' : '⚠️'}</div>
+          <h1 className="text-xl font-semibold text-gray-900 dark:text-white">
+            {isNotRegistered ? 'Akun Tidak Ditemukan' : 'Login GitHub Gagal'}
+          </h1>
           <p className="text-sm text-gray-500 dark:text-gray-400">{errorMsg}</p>
-          <button
-            onClick={() => router.push('/auth/login')}
-            className="rounded-full bg-indigo-600 hover:bg-indigo-700 text-white px-6 py-2.5 text-sm font-semibold transition"
-          >
-            Kembali ke Login
-          </button>
+
+          {isNotRegistered && (
+            <div className={`rounded-2xl p-4 text-sm text-left ${
+              'bg-amber-50 border border-amber-200 text-amber-800'
+            }`}>
+              <p className="font-semibold mb-1">Cara mendaftar:</p>
+              <ol className="list-decimal list-inside space-y-1 text-xs">
+                <li>Daftar akun terlebih dahulu dengan email yang sama dengan GitHub kamu</li>
+                <li>Setelah terdaftar, login kembali menggunakan GitHub</li>
+              </ol>
+            </div>
+          )}
+
+          <div className="flex gap-3 justify-center">
+            {isNotRegistered && (
+              <button
+                onClick={() => router.push('/auth/register')}
+                className="rounded-full bg-indigo-600 hover:bg-indigo-700 text-white px-6 py-2.5 text-sm font-semibold transition"
+              >
+                Daftar Sekarang
+              </button>
+            )}
+            <button
+              onClick={() => router.push('/auth/login')}
+              className={`rounded-full px-6 py-2.5 text-sm font-semibold transition ${
+                isNotRegistered
+                  ? 'border border-gray-300 text-gray-600 hover:bg-gray-50'
+                  : 'bg-indigo-600 hover:bg-indigo-700 text-white'
+              }`}
+            >
+              {isNotRegistered ? 'Kembali ke Login' : 'Coba Lagi'}
+            </button>
+          </div>
         </div>
       </div>
     );

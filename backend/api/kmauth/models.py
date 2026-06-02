@@ -288,3 +288,20 @@ class Umat(models.Model):
         else:
             self.kelompok_umur = self.KelompokUmur.LANSIA
         super().save(*args, **kwargs)
+
+class ApiLog(models.Model):
+    method = models.CharField(max_length=10)
+    path = models.CharField(max_length=500)
+    status_code = models.IntegerField()
+    duration_ms = models.FloatField()
+    user = models.ForeignKey(
+        'kmauth_user', on_delete=models.SET_NULL,
+        null=True, blank=True, related_name='api_logs'
+    )
+    ip_address = models.CharField(max_length=50, blank=True)
+    request_body = models.TextField(blank=True, null=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'api_log'
+        ordering = ['-created_at']
