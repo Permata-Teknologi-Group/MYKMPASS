@@ -26,8 +26,8 @@ const setCookie = (name: string, value: string, days: number = 365) => {
 
 const translations = {
   en: {
-    title: "dev",
-    menu: { dev: "Home", token: "Tokens", article: "Articles", data: "API Logs", tools: "Tools", apidoc: "API Docs", form: "Database" },
+    title: "Overview",
+    menu: { dev: "Home", token: "Tokens", article: "Users", data: "API Logs", tools: "Tools", apidoc: "API Docs", form: "Database" },
     general: { settings: "Settings", help: "Help", logout: "Logout" },
   },
 } as const;
@@ -55,12 +55,12 @@ export default function devShell({ children }: { children: ReactNode }) {
   const navItems = useMemo(
     () => [
       { label: t.menu.dev, icon: <img src="/home.png" alt="" className="max-w-[18px] max-h-[18px]" />, active: pathname === "/dev", link: "/dev" },
-      { label: t.menu.token, icon: <img src="/announcement.png" alt="" className="max-w-[18px] max-h-[18px]" />, badge: "12+", active: pathname === "/dev/token", link: "/dev/token" },
-      { label: t.menu.article, icon: <img src="/article.png" alt="" className="max-w-[18px] max-h-[18px]" />, active: pathname === "/dev/articles", link: "/dev/articles" },
-      { label: t.menu.data, icon: <img src="/data.png" alt="" className="max-w-[18px] max-h-[18px]" />, active: pathname === "/dev/data", link: "/dev/data" },
-      { label: t.menu.tools, icon: <img src="/data.png" alt="" className="max-w-[18px] max-h-[18px]" />, active: pathname === "/dev/tools", link: "/dev/tools" },
-      { label: t.menu.apidoc, icon: <img src="/data.png" alt="" className="max-w-[18px] max-h-[18px]" />, active: pathname === "/dev/apidoc", link: "/dev/apidoc" },
-      { label: t.menu.form, icon: <img src="/form.png" alt="" className="max-w-[18px] max-h-[18px]" />, active: pathname === "/dev/forms", link: "/dev/forms" },
+      { label: t.menu.token, icon: <img src="/token.png" alt="" className="max-w-[18px] max-h-[18px]" />, badge: "12+", active: pathname === "/dev/token", link: "/dev/token" },
+      { label: t.menu.article, icon: <img src="/users.png" alt="" className="max-w-[18px] max-h-[18px]" />, active: pathname === "/dev/users", link: "/dev/users" },
+      { label: t.menu.data, icon: <img src="/log.png" alt="" className="max-w-[18px] max-h-[18px]" />, active: pathname === "/dev/data", link: "/dev/data" },
+      { label: t.menu.tools, icon: <img src="/support.png" alt="" className="max-w-[18px] max-h-[18px]" />, active: pathname === "/dev/tools", link: "/dev/tools" },
+      { label: t.menu.apidoc, icon: <img src="/doc.png" alt="" className="max-w-[18px] max-h-[18px]" />, active: pathname === "/dev/apidoc", link: "/dev/apidoc" },
+      { label: t.menu.form, icon: <img src="/database.png" alt="" className="max-w-[18px] max-h-[18px]" />, active: pathname === "/dev/database", link: "/dev/database" },
     ],
     [pathname]
   );
@@ -92,6 +92,8 @@ export default function devShell({ children }: { children: ReactNode }) {
         return "Help";
       case "/dev/settings":
         return "Settings";
+      case "/dev/database":
+        return "Database";
       default:
         return t.title;
     }

@@ -34,7 +34,7 @@ export default function Sidebar({ isDark, toggleTheme, navItems, generalItems }:
             href={item.link}
             className={`flex w-full items-center justify-between rounded-3xl px-4 py-3 text-left transition ${
               item.active
-                ? isDark ? "bg-blue-900/30 text-blue-400 shadow-sm" : "bg-blue-50 text-blue-700 shadow-sm"
+                ? isDark ? "bg-blue-900/30 text-[#4169E1] shadow-sm" : "bg-blue-50 text-[#4169E1] shadow-sm"
                 : isDark ? "text-slate-300 hover:bg-slate-800" : "text-slate-600 hover:bg-slate-50"
             }`}
           >
@@ -61,7 +61,7 @@ export default function Sidebar({ isDark, toggleTheme, navItems, generalItems }:
             href={item.link}
             className={`flex w-full items-center justify-between rounded-3xl px-4 py-3 text-left transition ${
               item.active
-                ? isDark ? "bg-blue-900/30 text-blue-400 shadow-sm" : "bg-blue-50 text-blue-700 shadow-sm"
+                ? isDark ? "bg-blue-900/30 text-[#4169E1] shadow-sm" : "bg-blue-50 text-[#4169E1] shadow-sm"
                 : isDark ? "text-slate-300 hover:bg-slate-800" : "text-slate-600 hover:bg-slate-50"
             }`}
           >

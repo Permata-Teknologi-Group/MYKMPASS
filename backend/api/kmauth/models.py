@@ -305,3 +305,50 @@ class ApiLog(models.Model):
     class Meta:
         db_table = 'api_log'
         ordering = ['-created_at']
+
+class IntensiMisa(models.Model):
+    class JenisIntensi(models.TextChoices):
+        SYUKUR        = 'syukur',        'Syukur'
+        ARWAH         = 'arwah',         'Arwah'
+        KESEMBUHAN    = 'kesembuhan',    'Kesembuhan'
+        PERNIKAHAN    = 'pernikahan',    'Pernikahan'
+        ULANG_TAHUN   = 'ulang_tahun',   'Ulang Tahun'
+        KELUARGA      = 'keluarga',      'Keluarga'
+        PEKERJAAN     = 'pekerjaan',     'Pekerjaan'
+        LAINNYA       = 'lainnya',       'Lainnya'
+
+    class Status(models.TextChoices):
+        PENDING   = 'pending',   'Pending'
+        APPROVED  = 'approved',  'Approved'
+        REJECTED  = 'rejected',  'Rejected'
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+
+    # Pengaju — opsional (bisa tamu)
+    user = models.ForeignKey(
+        'kmauth_user', on_delete=models.SET_NULL,
+        null=True, blank=True, related_name='intensi_misa'
+    )
+    nama_pengaju  = models.CharField(max_length=200)
+    intensi       = models.TextField()
+    tanggal_misa  = models.DateField()
+    jenis_intensi = models.CharField(max_length=20, choices=JenisIntensi.choices)
+    status        = models.CharField(max_length=20, choices=Status.choices, default=Status.PENDING)
+
+    # Admin yang approve/reject
+    reviewed_by   = models.ForeignKey(
+        'kmauth_user', on_delete=models.SET_NULL,
+        null=True, blank=True, related_name='reviewed_intensi'
+    )
+    reviewed_at   = models.DateTimeField(null=True, blank=True)
+    catatan_admin = models.TextField(blank=True, null=True)
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'intensi_misa'
+        ordering = ['tanggal_misa', '-created_at']
+
+    def __str__(self):
+        return f"{self.nama_pengaju} — {self.tanggal_misa}"

@@ -7,6 +7,7 @@ from kmauth.models import (
     Announcement,
     Form, FormField, FormResponse, FormResponseAnswer,
     Lingkungan, KepalaKeluarga, Umat,  # ← tambah ini
+    IntensiMisa,
 )
 from django.db.models import Count, Q
 from django.contrib.auth.hashers import check_password, make_password  # ← tambah make_password
@@ -1803,3 +1804,157 @@ def upload_profile_picture(request, file: UploadedFile = File(...)):
     user.save(update_fields=["profile_picture"])
 
     return serialize_user(user)
+
+# ─────────────────────────────────────────
+# Schemas — Intensi Misa
+# ─────────────────────────────────────────
+
+class IntensiMisaSchema(Schema):
+    id: str
+    user_id: Optional[str] = None
+    nama_pengaju: str
+    intensi: str
+    tanggal_misa: str
+    jenis_intensi: str
+    status: str
+    reviewed_by_id: Optional[str] = None
+    reviewed_at: Optional[str] = None
+    catatan_admin: Optional[str] = None
+    created_at: str
+    updated_at: str
+
+class IntensiMisaIn(Schema):
+    nama_pengaju: str
+    intensi: str
+    tanggal_misa: str       # format: YYYY-MM-DD
+    jenis_intensi: str
+
+class ReviewIntensiSchema(Schema):
+    status: str             # approved / rejected
+    catatan_admin: Optional[str] = None
+
+# ─────────────────────────────────────────
+# Helper
+# ─────────────────────────────────────────
+
+def serialize_intensi(i) -> dict:
+    return {
+        "id": str(i.id),
+        "user_id": str(i.user_id) if i.user_id else None,
+        "nama_pengaju": i.nama_pengaju,
+        "intensi": i.intensi,
+        "tanggal_misa": i.tanggal_misa.isoformat(),
+        "jenis_intensi": i.jenis_intensi,
+        "status": i.status,
+        "reviewed_by_id": str(i.reviewed_by_id) if i.reviewed_by_id else None,
+        "reviewed_at": fmt_dt(i.reviewed_at),
+        "catatan_admin": i.catatan_admin,
+        "created_at": fmt_dt(i.created_at),
+        "updated_at": fmt_dt(i.updated_at),
+    }
+
+# ─────────────────────────────────────────
+# Endpoints — Intensi Misa (publik)
+# ─────────────────────────────────────────
+
+@KMAPI.post("/intensi", response={201: IntensiMisaSchema})
+def create_intensi(request, data: IntensiMisaIn):
+    """Siapa saja bisa submit intensi — login opsional."""
+    from datetime import date
+
+    # Validasi jenis intensi
+    valid_jenis = [j.value for j in IntensiMisa.JenisIntensi]
+    if data.jenis_intensi not in valid_jenis:
+        raise HttpError(400, f"Jenis intensi tidak valid. Pilihan: {', '.join(valid_jenis)}")
+
+    # Validasi tanggal — tidak boleh di masa lalu
+    tgl = date.fromisoformat(data.tanggal_misa)
+    if tgl < date.today():
+        raise HttpError(400, "Tanggal misa tidak boleh di masa lalu.")
+
+    # Cek apakah request dari user yang login
+    user = None
+    auth_header = request.headers.get('Authorization', '')
+    if auth_header.startswith('Bearer '):
+        token = auth_header.split(' ')[1]
+        user_id = ACTIVE_TOKENS.get(token)
+        if user_id:
+            try:
+                user = User.objects.get(id=user_id)
+            except User.DoesNotExist:
+                pass
+
+    intensi = IntensiMisa.objects.create(
+        user=user,
+        nama_pengaju=data.nama_pengaju,
+        intensi=data.intensi,
+        tanggal_misa=tgl,
+        jenis_intensi=data.jenis_intensi,
+        status='pending',
+    )
+    return 201, serialize_intensi(intensi)
+
+
+@KMAPI.get("/intensi/approved", response={200: list[IntensiMisaSchema]})
+def list_intensi_approved(request, tanggal: Optional[str] = None):
+    """List intensi yang sudah diapprove — publik."""
+    qs = IntensiMisa.objects.filter(status='approved')
+    if tanggal:
+        from datetime import date
+        try:
+            tgl = date.fromisoformat(tanggal)
+            qs = qs.filter(tanggal_misa=tgl)
+        except ValueError:
+            raise HttpError(400, "Format tanggal tidak valid. Gunakan YYYY-MM-DD.")
+    return 200, [serialize_intensi(i) for i in qs]
+
+
+# ─────────────────────────────────────────
+# Endpoints — Intensi Misa (admin)
+# ─────────────────────────────────────────
+
+@KMAPI.get("/intensi", auth=auth, response={200: list[IntensiMisaSchema]})
+def list_intensi_admin(request, status: Optional[str] = None, tanggal: Optional[str] = None):
+    """List semua intensi — hanya admin."""
+    qs = IntensiMisa.objects.all()
+    if status:
+        qs = qs.filter(status=status)
+    if tanggal:
+        from datetime import date
+        try:
+            qs = qs.filter(tanggal_misa=date.fromisoformat(tanggal))
+        except ValueError:
+            raise HttpError(400, "Format tanggal tidak valid.")
+    return 200, [serialize_intensi(i) for i in qs]
+
+
+@KMAPI.patch("/intensi/{intensi_id}/review", auth=auth, response={200: IntensiMisaSchema})
+def review_intensi(request, intensi_id: str, data: ReviewIntensiSchema):
+    """Approve atau reject intensi."""
+    if data.status not in ('approved', 'rejected'):
+        raise HttpError(400, "Status harus 'approved' atau 'rejected'.")
+
+    try:
+        intensi = IntensiMisa.objects.get(id=intensi_id)
+    except IntensiMisa.DoesNotExist:
+        raise HttpError(404, "Intensi tidak ditemukan.")
+
+    if intensi.status != 'pending':
+        raise HttpError(400, f"Intensi sudah di-{intensi.status}, tidak bisa diubah.")
+
+    intensi.status = data.status
+    intensi.reviewed_by = request.auth
+    intensi.reviewed_at = timezone.now()
+    intensi.catatan_admin = data.catatan_admin
+    intensi.save()
+
+    return serialize_intensi(intensi)
+
+
+@KMAPI.delete("/intensi/{intensi_id}", auth=auth, response={200: str})
+def delete_intensi(request, intensi_id: str):
+    try:
+        IntensiMisa.objects.get(id=intensi_id).delete()
+    except IntensiMisa.DoesNotExist:
+        raise HttpError(404, "Intensi tidak ditemukan.")
+    return "Intensi berhasil dihapus."
